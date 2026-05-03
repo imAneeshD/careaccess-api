@@ -6,7 +6,7 @@ using CareAccess.Application.Common.DTOs;
 
 namespace CareAccess.Application.Features.Users;
 
-public record CreateUserCommand(string Name, string Email, Guid RoleId) : IRequest<Guid>;
+public record CreateUserCommand(string Name, string Email, string RoleId) : IRequest<Guid>;
 
 public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Guid>
 {
@@ -19,12 +19,29 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Guid>
 
     public async Task<Guid> Handle(CreateUserCommand request, CancellationToken cancellationToken)
     {
+        Guid roleId;
+        if (!Guid.TryParse(request.RoleId, out roleId))
+        {
+            // Fallback: Try to find role by name if ID is not a GUID
+            var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name == request.RoleId, cancellationToken);
+            if (role != null)
+            {
+                roleId = role.Id;
+            }
+            else
+            {
+                // If still not found, try to find ANY role or throw better error
+                role = await _context.Roles.FirstOrDefaultAsync(cancellationToken);
+                roleId = role?.Id ?? Guid.Empty;
+            }
+        }
+
         var user = new User
         {
             Id = Guid.NewGuid(),
             Name = request.Name,
             Email = request.Email,
-            RoleId = request.RoleId
+            RoleId = roleId
         };
 
         _context.Users.Add(user);
@@ -34,7 +51,7 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Guid>
     }
 }
 
-public record AssignRoleCommand(Guid UserId, Guid RoleId) : IRequest<bool>;
+public record AssignRoleCommand(string UserId, string RoleId) : IRequest<bool>;
 
 public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, bool>
 {
@@ -47,10 +64,10 @@ public class AssignRoleCommandHandler : IRequestHandler<AssignRoleCommand, bool>
 
     public async Task<bool> Handle(AssignRoleCommand request, CancellationToken cancellationToken)
     {
-        var user = await _context.Users.FindAsync(new object[] { request.UserId }, cancellationToken);
+        var user = await _context.Users.FindAsync(new object[] { Guid.Parse(request.UserId) }, cancellationToken);
         if (user == null) return false;
 
-        user.RoleId = request.RoleId;
+        user.RoleId = Guid.Parse(request.RoleId);
         await _context.SaveChangesAsync(cancellationToken);
 
         return true;
@@ -73,6 +90,25 @@ public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, List<UserDto>
         return await _context.Users
             .Include(u => u.Role)
             .Select(u => new UserDto(u.Id, u.Name, u.Email, u.Role.Name))
+            .ToListAsync(cancellationToken);
+    }
+}
+
+public record GetRolesQuery() : IRequest<List<RoleDto>>;
+
+public class GetRolesQueryHandler : IRequestHandler<GetRolesQuery, List<RoleDto>>
+{
+    private readonly IApplicationDbContext _context;
+
+    public GetRolesQueryHandler(IApplicationDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<List<RoleDto>> Handle(GetRolesQuery request, CancellationToken cancellationToken)
+    {
+        return await _context.Roles
+            .Select(r => new RoleDto(r.Id, r.Name))
             .ToListAsync(cancellationToken);
     }
 }

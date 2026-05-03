@@ -19,4 +19,7 @@ public class Query
 
     public async Task<IEnumerable<ReportDto>> GetReports([Service] IMediator mediator)
         => await mediator.Send(new GetReportsQuery());
+
+    public async Task<IEnumerable<RoleDto>> GetRoles([Service] IMediator mediator)
+        => await mediator.Send(new GetRolesQuery());
 }
